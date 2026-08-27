@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <title>Sorteador de Relatores</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@stlite/mountable@0.55.0/build/stlite.css" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="https://cdn.jsdelivr.net/npm/@stlite/mountable@0.55.0/build/stlite.js"></script>
+    <script>
+      stlite.mount({
+        requirements: ["pandas"],
+        entrypoint: "app.py",
+        files: {
+          "app.py": `
+import pandas as pd
+import random
+import streamlit as st
+
+st.set_page_config(page_title="Sorteador de Relatores", layout="wide")
+st.title("⚖️ Sistema de Sorteio e Distribuição de Processos")
+
+st.markdown("""
+### Instruções
+1. Cadastre ou insira a lista de **Relatores** e de **Processos**.
+2. O sistema sorteará os processos garantindo que **nenhum relator receba um processo da sua própria unidade** e que a **carga de trabalho seja distribuída igualmente**.
+""")
+
+col1, col2 = st.columns(2)
+
+with col1:
+    st.subheader("1. Relatores")
+    relatores_input = st.text_area(
+        "Insira os relatores (um por linha no formato: Nome, Unidade)",
+        value="Carlos Silva, DTI\\nAna Souza, RH\\nRoberto Lima, Financeiro\\nMaria Oliveira, DTI",
+        height=150
+    )
+
+with col2:
+    st.subheader("2. Processos")
+    processos_input = st.text_area(
+        "Insira os processos (um por linha no formato: Número, Unidade de Origem)",
+        value="PROC-001/2026, DTI\\nPROC-002/2026, RH\\nPROC-003/2026, DTI\\nPROC-004/2026, Jurídico\\nPROC-005/2026, Financeiro",
+        height=150
+    )
+
+def realizar_sorteio(lista_relatores, lista_processos):
+    carga_relatores = {r['nome']: 0 for r in lista_relatores}
+    atribuicoes = []
+    
+    processos_shuffled = lista_processos.copy()
+    random.shuffle(processos_shuffled)
+    
+    for proc in processos_shuffled:
+        num_proc = proc['numero']
+        unidade_proc = proc['unidade']
+        
+        candidatos = [r for r in lista_relatores if r['unidade'].strip().upper() != unidade_proc.strip().upper()]
+        
+        if not candidatos:
+            st.error(f"Não há relatores elegíveis para o processo {num_proc} (Unidade: {unidade_proc}).")
+            return None, None
+        
+        random.shuffle(candidatos)
+        candidatos.sort(key=lambda r: carga_relatores[r['nome']])
+        
+        escolhido = candidatos[0]
+        carga_relatores[escolhido['nome']] += 1
+        
+        atribuicoes.append({
+            "Processo": num_proc,
+            "Unidade Origem": unidade_proc,
+            "Relator Sorteado": escolhido['nome'],
+            "Unidade Relator": escolhido['unidade']
+        })
+        
+    return pd.DataFrame(atribuicoes), carga_relatores
+
+if st.button("🔀 Realizar Sorteio", type="primary"):
+    try:
+        relatores = []
+        for line in relatores_input.strip().split('\\n'):
+            if ',' in line:
+                nome, unidade = line.split(',', 1)
+                relatores.append({"nome": nome.strip(), "unidade": unidade.strip()})
+                
+        processos = []
+        for line in processos_input.strip().split('\\n'):
+            if ',' in line:
+                num, unidade = line.split(',', 1)
+                processos.append({"numero": num.strip(), "unidade": unidade.strip()})
+                
+        if not relatores or not processos:
+            st.warning("Preencha ao menos um relator e um processo válidos.")
+        else:
+            df_resultado, carga = realizar_sorteio(relatores, processos)
+            
+            if df_resultado is not None:
+                st.success("Sorteio concluído com sucesso!")
+                
+                res_col1, res_col2 = st.columns([2, 1])
+                
+                with res_col1:
+                    st.write("### Resultado da Distribuição")
+                    st.dataframe(df_resultado, use_container_width=True)
+                    
+                with res_col2:
+                    st.write("### Carga por Relator")
+                    df_carga = pd.DataFrame(list(carga.items()), columns=["Relator", "Total Processos"])
+                    st.dataframe(df_carga, use_container_width=True)
+                    
+    except Exception as e:
+        st.error(f"Erro ao processar os dados: {e}")
+`,
+        },
+      }, document.getElementById("root"));
+    </script>
+  </body>
+</html>
